@@ -1,0 +1,201 @@
+import { useMemo, useState } from "react";
+import { createSession, getPlan, sendMessage, type LearningPlan, type MessageResponse, type SkillAssessment } from "./api";
+import "./styles.css";
+
+type ChatMessage = { role: "agent" | "candidate"; content: string; skill?: string };
+
+export default function App() {
+  const [jobDescription, setJobDescription] = useState("");
+  const [resumeText, setResumeText] = useState("");
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [currentSkill, setCurrentSkill] = useState<string | null>(null);
+  const [phase, setPhase] = useState<"assessing" | "complete">("assessing");
+  const [progress, setProgress] = useState<MessageResponse["progress"] | null>(null);
+  const [assessments, setAssessments] = useState<SkillAssessment[]>([]);
+  const [plan, setPlan] = useState<LearningPlan | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [answer, setAnswer] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const canStart = useMemo(
+    () => jobDescription.trim().length >= 20 && resumeText.trim().length >= 20 && !sessionId,
+    [jobDescription, resumeText, sessionId],
+  );
+
+  async function start() {
+    setLoading(true);
+    setError(null);
+    setPlan(null);
+    try {
+      const session = await createSession(jobDescription, resumeText);
+      setSessionId(session.session_id);
+      setCurrentSkill(session.current_skill);
+      setPhase(session.phase);
+      setMessages([{ role: "agent", content: session.next_question, skill: session.current_skill }]);
+      setAssessments([]);
+      setProgress({
+        assessed_skills: 0,
+        total_skills: session.required_skills.length,
+        questions_asked: 1,
+        max_questions: 20,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const canSend = useMemo(
+    () => Boolean(sessionId) && answer.trim().length > 0 && !loading && phase === "assessing",
+    [sessionId, answer, loading, phase],
+  );
+
+  async function send() {
+    if (!sessionId) return;
+    const content = answer.trim();
+    if (!content) return;
+
+    setLoading(true);
+    setError(null);
+    setAnswer("");
+    setMessages((current) => [...current, { role: "candidate", content, skill: currentSkill ?? undefined }]);
+
+    try {
+      const response = await sendMessage(sessionId, content);
+      setPhase(response.phase);
+      setProgress(response.progress);
+      setAssessments(response.assessments);
+      setCurrentSkill(response.current_skill);
+
+      if (response.next_question) {
+        setMessages((current) => [
+          ...current,
+          { role: "agent", content: response.next_question!, skill: response.current_skill ?? undefined },
+        ]);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function buildPlan() {
+    if (!sessionId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const nextPlan = await getPlan(sessionId);
+      setPlan(nextPlan);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="container">
+      <div className="header">
+        <div>
+          <h1 className="title">AI Skill Assessment Agent (MVP)</h1>
+          <p className="subtitle">Paste a job description and resume text, then run an adaptive interview.</p>
+        </div>
+        <div className="hint">Backend served from the same app in production</div>
+      </div>
+
+      <div className="grid">
+        <div className="card">
+          {!sessionId ? (
+            <>
+              <label className="label">Job Description</label>
+              <textarea value={jobDescription} onChange={(event) => setJobDescription(event.target.value)} placeholder="Paste the JD here..." />
+              <div style={{ height: 10 }} />
+              <label className="label">Resume (text)</label>
+              <textarea value={resumeText} onChange={(event) => setResumeText(event.target.value)} placeholder="Paste the resume text here..." />
+              <div className="row">
+                <div className="hint">For now the interview starts from text input. PDF and DOCX parsing is available in the backend.</div>
+                <button onClick={start} disabled={!canStart || loading}>
+                  {loading ? "Starting..." : "Start assessment"}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="row">
+                <div className="hint">
+                  Phase: <span className="pill">{phase}</span>
+                  {progress ? (
+                    <>
+                      {" "}
+                      | Questions: <span className="pill">{progress.questions_asked}/{progress.max_questions}</span> | Skills assessed:{" "}
+                      <span className="pill">{progress.assessed_skills}/{progress.total_skills}</span>
+                    </>
+                  ) : null}
+                </div>
+                {phase === "complete" ? (
+                  <button onClick={buildPlan} disabled={loading}>
+                    {loading ? "Building..." : plan ? "Refresh plan" : "Generate learning plan"}
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="chat">
+                {messages.map((message, index) => (
+                  <div key={index} className={`bubble ${message.role === "agent" ? "agent" : "candidate"}`}>
+                    <div className="meta">
+                      {message.role === "agent" ? "Agent" : "You"}
+                      {message.skill ? ` | ${message.skill}` : ""}
+                    </div>
+                    <div className="content">{message.content}</div>
+                  </div>
+                ))}
+              </div>
+
+              {phase === "assessing" ? (
+                <div className="row">
+                  <input
+                    className="input"
+                    value={answer}
+                    onChange={(event) => setAnswer(event.target.value)}
+                    placeholder="Type your answer..."
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !event.shiftKey) {
+                        event.preventDefault();
+                        if (canSend) void send();
+                      }
+                    }}
+                  />
+                  <button onClick={send} disabled={!canSend}>
+                    {loading ? "Sending..." : "Send"}
+                  </button>
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+
+        <div className="card">
+          {error ? <pre>{error}</pre> : null}
+
+          {sessionId ? (
+            <>
+              <div className="sectionTitle">Assessments</div>
+              <pre>{JSON.stringify(assessments, null, 2)}</pre>
+              {plan ? (
+                <>
+                  <div className="sectionTitle">Learning Plan</div>
+                  <pre>{JSON.stringify(plan, null, 2)}</pre>
+                </>
+              ) : null}
+            </>
+          ) : (
+            <pre>{JSON.stringify({ status: "ready" }, null, 2)}</pre>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
