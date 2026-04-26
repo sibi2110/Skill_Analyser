@@ -91,22 +91,9 @@ def infer_required_skills(job_description: str, max_skills: int = 12) -> list[Sk
     jd = _normalize(job_description)
     catalog_hits = extract_skills(jd, DEFAULT_SKILLS).found
 
-    # Best-effort extra terms from bullets / commas:
-    extra: list[str] = []
-    for chunk in re.split(r"[\n,;/•\u2022]+", job_description):
-        chunk = chunk.strip()
-        if len(chunk) < 3:
-            continue
-        # pull up to 3-word phrases that look like skills
-        words = [w for w in re.findall(r"[A-Za-z][A-Za-z0-9+.#-]{1,}", chunk) if w.lower() not in STOPWORDS]
-        if 1 <= len(words) <= 3:
-            phrase = " ".join(words)
-            if 2 <= len(phrase) <= 40:
-                extra.append(phrase)
-
     seen: set[str] = set()
     required: list[SkillRequirement] = []
-    for name in (catalog_hits + extra):
+    for name in catalog_hits:
         key = name.strip().lower()
         if not key or key in seen:
             continue
