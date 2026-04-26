@@ -108,6 +108,9 @@ class CreateSessionResponse(BaseModel):
     phase: AgentPhase
     required_skills: list[SkillRequirement]
     skill_groups: SkillGroups
+    progress: dict[str, Any]
+    build_tag: str | None = None
+    gemini_model: str | None = None
     next_question: str
     current_skill: str
 

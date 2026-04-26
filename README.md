@@ -38,7 +38,7 @@ Add this secret in your Hugging Face Space settings:
 
 Optional:
 
-- `GEMINI_MODEL` default is `gemini-1.5-flash`
+- `GEMINI_MODEL` default is `gemini-2.5-flash`
 
 ## Local development
 

@@ -3,8 +3,6 @@ import { createSession, extractResumeText, getPlan, sendMessage, type LearningPl
 import "./styles.css";
 
 type ChatMessage = { role: "agent" | "candidate"; content: string; skill?: string };
-const BUILD_TAG = "2026-04-26-qcap8";
-const SESSION_CAP = 8;
 
 export default function App() {
   const [jobDescription, setJobDescription] = useState("");
@@ -20,6 +18,8 @@ export default function App() {
   const [answer, setAnswer] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [buildTag, setBuildTag] = useState<string | null>(null);
+  const [geminiModel, setGeminiModel] = useState<string | null>(null);
 
   const canStart = useMemo(
     () => jobDescription.trim().length >= 20 && (resumeText.trim().length >= 20 || resumeFile !== null) && !sessionId,
@@ -43,14 +43,11 @@ export default function App() {
       setSessionId(session.session_id);
       setCurrentSkill(session.current_skill);
       setPhase(session.phase);
+      setBuildTag(session.build_tag);
+      setGeminiModel(session.gemini_model);
       setMessages([{ role: "agent", content: session.next_question, skill: session.current_skill }]);
       setAssessments([]);
-      setProgress({
-        assessed_skills: 0,
-        total_skills: session.required_skills.length,
-        questions_asked: 1,
-        max_questions: SESSION_CAP,
-      });
+      setProgress(session.progress);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -115,7 +112,9 @@ export default function App() {
           <h1 className="title">AI Skill Assessment Agent (MVP)</h1>
           <p className="subtitle">Paste a job description and upload a resume, then run an adaptive interview.</p>
         </div>
-        <div className="hint">Build {BUILD_TAG} | Session cap {SESSION_CAP}</div>
+        <div className="hint">
+          Build {buildTag ?? "unknown"} | Model {geminiModel ?? "unknown"} | Session cap {progress?.max_questions ?? "?"}
+        </div>
       </div>
 
       <div className="grid">

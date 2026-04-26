@@ -28,6 +28,14 @@ export type CreateSessionResponse = {
   phase: "assessing" | "complete";
   required_skills: SkillRequirement[];
   skill_groups: SkillGroups;
+  progress: {
+    assessed_skills: number;
+    total_skills: number;
+    questions_asked: number;
+    max_questions: number;
+  };
+  build_tag: string | null;
+  gemini_model: string | null;
   next_question: string;
   current_skill: string;
 };

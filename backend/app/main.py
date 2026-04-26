@@ -18,6 +18,7 @@ from .agent import (
     next_question_async,
     progress_payload,
 )
+from .config import APP_BUILD_TAG, GEMINI_MODEL
 from .models import (
     AgentPhase,
     AssessmentSession,
@@ -55,7 +56,7 @@ class AnalyzeRequest(BaseModel):
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok"}
+    return {"status": "ok", "build_tag": APP_BUILD_TAG or "", "gemini_model": GEMINI_MODEL or ""}
 
 
 @app.post("/analyze")
@@ -117,6 +118,9 @@ async def create_session(req: CreateSessionRequest) -> CreateSessionResponse:
         phase=session.phase,
         required_skills=session.required_skills,
         skill_groups=session.skill_groups,
+        progress=progress_payload(session),
+        build_tag=APP_BUILD_TAG,
+        gemini_model=GEMINI_MODEL,
         next_question=q.text,
         current_skill=q.skill,
     )
