@@ -3,6 +3,8 @@ import { createSession, extractResumeText, getPlan, sendMessage, type LearningPl
 import "./styles.css";
 
 type ChatMessage = { role: "agent" | "candidate"; content: string; skill?: string };
+const BUILD_TAG = "2026-04-26-qcap8";
+const SESSION_CAP = 8;
 
 export default function App() {
   const [jobDescription, setJobDescription] = useState("");
@@ -47,7 +49,7 @@ export default function App() {
         assessed_skills: 0,
         total_skills: session.required_skills.length,
         questions_asked: 1,
-        max_questions: 20,
+        max_questions: SESSION_CAP,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -113,7 +115,7 @@ export default function App() {
           <h1 className="title">AI Skill Assessment Agent (MVP)</h1>
           <p className="subtitle">Paste a job description and upload a resume, then run an adaptive interview.</p>
         </div>
-        <div className="hint">Backend served from the same app in production</div>
+        <div className="hint">Build {BUILD_TAG} | Session cap {SESSION_CAP}</div>
       </div>
 
       <div className="grid">
