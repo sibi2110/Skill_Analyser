@@ -59,12 +59,27 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
   return (await res.json()) as T;
 }
 
+async function postForm<T>(path: string, formData: FormData): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return (await res.json()) as T;
+}
+
 export async function createSession(jobDescription: string, resumeText: string): Promise<CreateSessionResponse> {
   return await postJson<CreateSessionResponse>("/sessions", {
     job_description: jobDescription,
     resume_text: resumeText,
     max_questions: 20,
   });
+}
+
+export async function extractResumeText(file: File): Promise<{ filename: string; text: string }> {
+  const formData = new FormData();
+  formData.append("file", file);
+  return await postForm<{ filename: string; text: string }>("/resume/text", formData);
 }
 
 export async function sendMessage(sessionId: string, content: string): Promise<MessageResponse> {

@@ -18,7 +18,7 @@ This Space is an AI-powered skill assessment app that:
 
 ## How it works
 
-1. Paste a job description and a resume into the app.
+1. Paste a job description and either upload a resume file or paste resume text into the app.
 2. The backend asks Gemini to identify the most important skills from the JD.
 3. The app starts a conversational assessment and adapts follow-up questions using prior answers.
 4. After the assessment, the app generates a learning plan focused on the measured gaps.
@@ -28,7 +28,7 @@ This Space is an AI-powered skill assessment app that:
 - Frontend: React + Vite
 - Backend: FastAPI
 - LLM: Gemini API
-- Resume parsing: TXT, PDF, and DOCX
+- Resume parsing: TXT, PDF, DOC, and DOCX
 
 ## Required secret
 

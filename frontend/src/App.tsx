@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { createSession, getPlan, sendMessage, type LearningPlan, type MessageResponse, type SkillAssessment } from "./api";
+import { createSession, extractResumeText, getPlan, sendMessage, type LearningPlan, type MessageResponse, type SkillAssessment } from "./api";
 import "./styles.css";
 
 type ChatMessage = { role: "agent" | "candidate"; content: string; skill?: string };
@@ -7,6 +7,7 @@ type ChatMessage = { role: "agent" | "candidate"; content: string; skill?: strin
 export default function App() {
   const [jobDescription, setJobDescription] = useState("");
   const [resumeText, setResumeText] = useState("");
+  const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [currentSkill, setCurrentSkill] = useState<string | null>(null);
   const [phase, setPhase] = useState<"assessing" | "complete">("assessing");
@@ -19,8 +20,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
 
   const canStart = useMemo(
-    () => jobDescription.trim().length >= 20 && resumeText.trim().length >= 20 && !sessionId,
-    [jobDescription, resumeText, sessionId],
+    () => jobDescription.trim().length >= 20 && (resumeText.trim().length >= 20 || resumeFile !== null) && !sessionId,
+    [jobDescription, resumeText, resumeFile, sessionId],
   );
 
   async function start() {
@@ -28,7 +29,15 @@ export default function App() {
     setError(null);
     setPlan(null);
     try {
-      const session = await createSession(jobDescription, resumeText);
+      let nextResumeText = resumeText;
+
+      if (resumeFile) {
+        const extracted = await extractResumeText(resumeFile);
+        nextResumeText = extracted.text;
+        setResumeText(extracted.text);
+      }
+
+      const session = await createSession(jobDescription, nextResumeText);
       setSessionId(session.session_id);
       setCurrentSkill(session.current_skill);
       setPhase(session.phase);
@@ -72,7 +81,7 @@ export default function App() {
       if (response.next_question) {
         setMessages((current) => [
           ...current,
-          { role: "agent", content: response.next_question!, skill: response.current_skill ?? undefined },
+          { role: "agent", content: response.next_question, skill: response.current_skill ?? undefined },
         ]);
       }
     } catch (err) {
@@ -101,7 +110,7 @@ export default function App() {
       <div className="header">
         <div>
           <h1 className="title">AI Skill Assessment Agent (MVP)</h1>
-          <p className="subtitle">Paste a job description and resume text, then run an adaptive interview.</p>
+          <p className="subtitle">Paste a job description and upload a resume, then run an adaptive interview.</p>
         </div>
         <div className="hint">Backend served from the same app in production</div>
       </div>
@@ -113,10 +122,31 @@ export default function App() {
               <label className="label">Job Description</label>
               <textarea value={jobDescription} onChange={(event) => setJobDescription(event.target.value)} placeholder="Paste the JD here..." />
               <div style={{ height: 10 }} />
-              <label className="label">Resume (text)</label>
-              <textarea value={resumeText} onChange={(event) => setResumeText(event.target.value)} placeholder="Paste the resume text here..." />
+              <label className="label">Resume upload</label>
+              <input
+                className="input"
+                type="file"
+                accept=".pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                onChange={(event) => setResumeFile(event.target.files?.[0] ?? null)}
+              />
               <div className="row">
-                <div className="hint">For now the interview starts from text input. PDF and DOCX parsing is available in the backend.</div>
+                <div className="hint">
+                  {resumeFile ? `Selected file: ${resumeFile.name}` : "Supported formats: PDF, DOCX, DOC, TXT"}
+                </div>
+                {resumeFile ? (
+                  <button onClick={() => setResumeFile(null)} disabled={loading}>
+                    Remove file
+                  </button>
+                ) : null}
+              </div>
+              <label className="label">Or paste resume text</label>
+              <textarea
+                value={resumeText}
+                onChange={(event) => setResumeText(event.target.value)}
+                placeholder="Paste the resume text here..."
+              />
+              <div className="row">
+                <div className="hint">If a file is selected, the app extracts the text first and then starts the interview.</div>
                 <button onClick={start} disabled={!canStart || loading}>
                   {loading ? "Starting..." : "Start assessment"}
                 </button>
