@@ -8,6 +8,14 @@ export type SkillRequirement = {
   priority: number;
 };
 
+export type SkillGroups = {
+  must_test: SkillRequirement[];
+  overlap: SkillRequirement[];
+  jd_only: SkillRequirement[];
+  resume_claimed: string[];
+  skip: string[];
+};
+
 export type SkillAssessment = {
   name: string;
   level: LevelLabel;
@@ -19,6 +27,7 @@ export type CreateSessionResponse = {
   session_id: string;
   phase: "assessing" | "complete";
   required_skills: SkillRequirement[];
+  skill_groups: SkillGroups;
   next_question: string;
   current_skill: string;
 };
@@ -72,7 +81,7 @@ export async function createSession(jobDescription: string, resumeText: string):
   return await postJson<CreateSessionResponse>("/sessions", {
     job_description: jobDescription,
     resume_text: resumeText,
-    max_questions: 20,
+    max_questions: 8,
   });
 }
 

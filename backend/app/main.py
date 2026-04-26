@@ -12,8 +12,9 @@ from pydantic import BaseModel, Field
 from .agent import (
     add_agent_question,
     apply_candidate_message_async,
+    build_assessment_queue,
     build_learning_plan,
-    infer_required_skills_async,
+    infer_skill_groups_async,
     next_question_async,
     progress_payload,
 )
@@ -98,11 +99,13 @@ async def resume_to_text(file: UploadFile = File(...)) -> dict[str, Any]:
 
 @app.post("/sessions", response_model=CreateSessionResponse)
 async def create_session(req: CreateSessionRequest) -> CreateSessionResponse:
-    required = await infer_required_skills_async(req.job_description)
+    skill_groups = await infer_skill_groups_async(req.job_description, req.resume_text)
+    required = build_assessment_queue(skill_groups)
     session = AssessmentSession(
         job_description=req.job_description,
         resume_text=req.resume_text,
         required_skills=required,
+        skill_groups=skill_groups,
         max_questions=req.max_questions,
     )
 
@@ -113,6 +116,7 @@ async def create_session(req: CreateSessionRequest) -> CreateSessionResponse:
         session_id=session.id,
         phase=session.phase,
         required_skills=session.required_skills,
+        skill_groups=session.skill_groups,
         next_question=q.text,
         current_skill=q.skill,
     )

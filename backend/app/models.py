@@ -43,6 +43,14 @@ class SkillRequirement(BaseModel):
     priority: int = Field(default=3, ge=1, le=5, description="1=low, 5=high")
 
 
+class SkillGroups(BaseModel):
+    must_test: list[SkillRequirement] = Field(default_factory=list)
+    overlap: list[SkillRequirement] = Field(default_factory=list)
+    jd_only: list[SkillRequirement] = Field(default_factory=list)
+    resume_claimed: list[str] = Field(default_factory=list)
+    skip: list[str] = Field(default_factory=list)
+
+
 class SkillAssessment(BaseModel):
     name: str
     level: LevelLabel
@@ -76,27 +84,30 @@ class AssessmentSession(BaseModel):
     resume_text: str
 
     required_skills: list[SkillRequirement]
+    skill_groups: SkillGroups = Field(default_factory=SkillGroups)
     messages: list[SessionMessage] = Field(default_factory=list)
 
     phase: AgentPhase = AgentPhase.assessing
     current_skill: str | None = None
     questions_asked: int = 0
     assessments: dict[str, SkillAssessment] = Field(default_factory=dict)
+    completed_skills: list[str] = Field(default_factory=list)
 
     # simple controls for MVP
-    max_questions: int = Field(default=20, ge=3, le=60)
+    max_questions: int = Field(default=8, ge=3, le=60)
 
 
 class CreateSessionRequest(BaseModel):
     job_description: str = Field(min_length=20)
     resume_text: str = Field(min_length=20)
-    max_questions: int = Field(default=20, ge=3, le=60)
+    max_questions: int = Field(default=8, ge=3, le=60)
 
 
 class CreateSessionResponse(BaseModel):
     session_id: UUID
     phase: AgentPhase
     required_skills: list[SkillRequirement]
+    skill_groups: SkillGroups
     next_question: str
     current_skill: str
 
@@ -134,8 +145,12 @@ class LearningPlan(BaseModel):
     items: list[PlanItem]
 
 
-class LLMRequiredSkills(BaseModel):
-    skills: list[SkillRequirement]
+class LLMSkillExtraction(BaseModel):
+    must_test: list[SkillRequirement] = Field(default_factory=list)
+    overlap: list[SkillRequirement] = Field(default_factory=list)
+    jd_only: list[SkillRequirement] = Field(default_factory=list)
+    resume_claimed: list[str] = Field(default_factory=list)
+    skip: list[str] = Field(default_factory=list)
 
 
 class LLMNextStep(BaseModel):

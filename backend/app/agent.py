@@ -10,8 +10,9 @@ from .models import (
     LevelLabel,
     LLMEvaluation,
     LLMNextStep,
-    LLMRequiredSkills,
+    LLMSkillExtraction,
     SessionMessage,
+    SkillGroups,
     SkillAssessment,
     SkillRequirement,
     level_from_index,
@@ -57,6 +58,30 @@ def _normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text.strip().lower())
 
 
+def _dedupe_skill_requirements(skills: list[SkillRequirement]) -> list[SkillRequirement]:
+    seen: set[str] = set()
+    deduped: list[SkillRequirement] = []
+    for skill in skills:
+        key = skill.name.strip().lower()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        deduped.append(skill)
+    return deduped
+
+
+def _unique_strings(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    output: list[str] = []
+    for value in values:
+        key = value.strip().lower()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        output.append(value.strip())
+    return output
+
+
 def infer_required_skills(job_description: str, max_skills: int = 12) -> list[SkillRequirement]:
     """
     Agent-driven extraction:
@@ -97,32 +122,96 @@ def infer_required_skills(job_description: str, max_skills: int = 12) -> list[Sk
     return required
 
 
-async def infer_required_skills_async(job_description: str, max_skills: int = 12) -> list[SkillRequirement]:
+def _fallback_skill_groups(job_description: str, resume_text: str, max_skills: int = 8) -> SkillGroups:
+    jd_skills = infer_required_skills(job_description, max_skills=max_skills)
+    resume_hits = extract_skills(resume_text, DEFAULT_SKILLS).found
+    resume_hit_keys = {skill.lower() for skill in resume_hits}
+
+    overlap = [skill for skill in jd_skills if skill.name.lower() in resume_hit_keys]
+    jd_only = [skill for skill in jd_skills if skill.name.lower() not in resume_hit_keys]
+
+    must_test = overlap[:3] if overlap else jd_only[:3]
+    return SkillGroups(
+        must_test=_dedupe_skill_requirements(must_test),
+        overlap=_dedupe_skill_requirements(overlap),
+        jd_only=_dedupe_skill_requirements(jd_only),
+        resume_claimed=_unique_strings(resume_hits),
+        skip=[],
+    )
+
+
+def build_assessment_queue(skill_groups: SkillGroups, max_skills: int = 4, max_jd_only: int = 1) -> list[SkillRequirement]:
+    queue: list[SkillRequirement] = []
+    seen: set[str] = set()
+
+    def add(skills: list[SkillRequirement], limit: int | None = None) -> None:
+        added = 0
+        for skill in sorted(skills, key=lambda item: item.priority, reverse=True):
+            key = skill.name.strip().lower()
+            if not key or key in seen:
+                continue
+            queue.append(skill)
+            seen.add(key)
+            added += 1
+            if limit is not None and added >= limit:
+                break
+            if len(queue) >= max_skills:
+                break
+
+    add(skill_groups.overlap)
+    if len(queue) < max_skills:
+        add(skill_groups.must_test)
+    if len(queue) < max_skills:
+        add(skill_groups.jd_only, limit=max_jd_only)
+
+    if not queue:
+        return [SkillRequirement(name="problem solving", target_level=LevelLabel.intermediate, priority=4)]
+
+    return queue[:max_skills]
+
+
+async def infer_skill_groups_async(job_description: str, resume_text: str, max_skills: int = 8) -> SkillGroups:
     try:
         client = GeminiClient()
         prompt = (
             "You are an expert technical recruiter and interviewer.\n"
-            "Given a Job Description, extract the MOST important skills to assess.\n"
+            "Read the Job Description and the candidate resume together.\n"
+            "Decide which skills are truly worth assessing, reducing noise.\n"
             "Return ONLY valid JSON with this shape:\n"
             "{\n"
-            '  "skills": [\n'
-            '    {"name": "string", "target_level": "None|Basic|Intermediate|Advanced|Expert", "priority": 1..5}\n'
-            "  ]\n"
+            '  "must_test": [{"name": "string", "target_level": "None|Basic|Intermediate|Advanced|Expert", "priority": 1..5}],\n'
+            '  "overlap": [{"name": "string", "target_level": "None|Basic|Intermediate|Advanced|Expert", "priority": 1..5}],\n'
+            '  "jd_only": [{"name": "string", "target_level": "None|Basic|Intermediate|Advanced|Expert", "priority": 1..5}],\n'
+            '  "resume_claimed": ["string"],\n'
+            '  "skip": ["string"]\n'
             "}\n\n"
-            f"Rules:\n"
-            f"- Include at most {max_skills} skills.\n"
-            "- Prefer concrete skills/technologies/methods over generic soft skills.\n"
+            "Rules:\n"
+            f"- Keep the total of must_test + overlap + jd_only to about {max_skills} or fewer skills.\n"
+            "- overlap = important JD skills that are also claimed or strongly implied by the resume.\n"
+            "- must_test = highest-signal skills to verify in the interview.\n"
+            "- jd_only = critical JD skills missing from the resume; keep this small.\n"
+            "- resume_claimed = skills the candidate appears to claim from the resume.\n"
+            "- skip = noisy, generic, redundant, or low-value skills that should not be tested.\n"
+            "- Prefer concrete technologies, tools, or methods over vague terms.\n"
+            "- Avoid testing every keyword from the JD.\n"
             "- priority 5 = must-have, 1 = nice-to-have.\n\n"
             "Job Description:\n"
-            f"{job_description}\n"
+            f"{job_description}\n\n"
+            "Resume:\n"
+            f"{resume_text}\n"
         )
         raw = await client.generate_json(prompt, temperature=0.1)
-        parsed = LLMRequiredSkills.model_validate(raw)
-        skills = parsed.skills[:max_skills]
-        # never empty
-        return skills if skills else infer_required_skills(job_description, max_skills=max_skills)
+        parsed = LLMSkillExtraction.model_validate(raw)
+        groups = SkillGroups(
+            must_test=_dedupe_skill_requirements(parsed.must_test),
+            overlap=_dedupe_skill_requirements(parsed.overlap),
+            jd_only=_dedupe_skill_requirements(parsed.jd_only),
+            resume_claimed=_unique_strings(parsed.resume_claimed),
+            skip=_unique_strings(parsed.skip),
+        )
+        return groups
     except Exception:
-        return infer_required_skills(job_description, max_skills=max_skills)
+        return _fallback_skill_groups(job_description, resume_text, max_skills=max_skills)
 
 
 @dataclass(frozen=True)
@@ -190,7 +279,7 @@ def _score_answer(answer: str) -> tuple[int, list[str]]:
 def _pick_next_skill(session: AssessmentSession) -> str:
     required = [r.name for r in session.required_skills]
     for name in required:
-        if name not in session.assessments:
+        if name not in session.completed_skills:
             return name
     # already assessed all -> stop
     return required[-1]
@@ -277,11 +366,14 @@ def _skill_answer_scores(session: AssessmentSession, skill: str) -> list[int]:
 
 
 def _completed_skill_count(session: AssessmentSession) -> int:
-    completed = 0
-    for req in session.required_skills:
-        if len(_skill_answer_scores(session, req.name)) >= 2:
-            completed += 1
-    return completed
+    return len(session.completed_skills)
+
+
+def _mark_skill_complete(session: AssessmentSession, skill: str | None) -> None:
+    if not skill:
+        return
+    if skill not in session.completed_skills:
+        session.completed_skills.append(skill)
 
 
 def apply_candidate_message(session: AssessmentSession, content: str) -> None:
@@ -314,11 +406,9 @@ def apply_candidate_message(session: AssessmentSession, content: str) -> None:
         evidence=(combined_evidence[:6] + [f"Avg score over {len(scores)} answer(s)."])[:7],
     )
 
-    # Move on to next skill after 2 questions for that skill (MVP)
-    asked_for_skill = [
-        m for m in session.messages if m.role == ChatRole.agent and m.skill == session.current_skill
-    ]
-    if len(asked_for_skill) >= 2:
+    asked_for_skill = [m for m in session.messages if m.role == ChatRole.agent and m.skill == session.current_skill]
+    if avg_score >= 2 or len(asked_for_skill) >= 2:
+        _mark_skill_complete(session, session.current_skill)
         session.current_skill = _pick_next_skill(session)
 
     if session.questions_asked >= session.max_questions or _completed_skill_count(session) >= len(session.required_skills):
@@ -351,6 +441,10 @@ async def apply_candidate_message_async(session: AssessmentSession, content: str
             '"evidence": ["..."], "should_continue_skill": true|false }\n\n'
             "Scoring rubric (0..4):\n"
             "0=None/doesn't know, 1=basic definitions, 2=can apply in simple cases, 3=solid real-world ability, 4=expert depth.\n\n"
+            "Rules:\n"
+            "- Prefer stopping after one strong, specific answer.\n"
+            "- Continue probing only if evidence is weak, vague, or contradictory.\n"
+            "- Keep the interview short and focused on the most relevant skills.\n\n"
             f"Job Description:\n{session.job_description}\n\n"
             f"Resume (text):\n{session.resume_text}\n\n"
             f"Skill:\n{session.current_skill}\n\n"
@@ -376,6 +470,7 @@ async def apply_candidate_message_async(session: AssessmentSession, content: str
         )
 
         if not ev.should_continue_skill:
+            _mark_skill_complete(session, session.current_skill)
             session.current_skill = _pick_next_skill(session)
 
         if session.questions_asked >= session.max_questions or _completed_skill_count(session) >= len(session.required_skills):
