@@ -78,10 +78,11 @@ export default function App() {
       setAssessments(response.assessments);
       setCurrentSkill(response.current_skill);
 
-      if (response.next_question) {
+      const nextQuestion = response.next_question;
+      if (nextQuestion) {
         setMessages((current) => [
           ...current,
-          { role: "agent", content: response.next_question, skill: response.current_skill ?? undefined },
+          { role: "agent", content: nextQuestion, skill: response.current_skill ?? undefined },
         ]);
       }
     } catch (err) {
