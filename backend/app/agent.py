@@ -127,7 +127,7 @@ def _fallback_skill_groups(job_description: str, resume_text: str, max_skills: i
     )
 
 
-def build_assessment_queue(skill_groups: SkillGroups, max_skills: int = 4, max_jd_only: int = 1) -> list[SkillRequirement]:
+def build_assessment_queue(skill_groups: SkillGroups, max_skills: int = 8, max_jd_only: int = 2) -> list[SkillRequirement]:
     queue: list[SkillRequirement] = []
     seen: set[str] = set()
 
@@ -460,14 +460,15 @@ async def apply_candidate_message_async(session: AssessmentSession, content: str
         session.assessments[session.current_skill] = SkillAssessment(
             name=session.current_skill,
             score=ev.score,
-            level=ev.level,
+            level=level_from_index(ev.score),
             evidence=ev.evidence[:8],
         )
 
-        if not ev.should_continue_skill:
+        if not ev.should_continue_skill or session.questions_asked >= session.max_questions:
             _mark_skill_complete(session, session.current_skill)
             session.current_skill = _pick_next_skill(session)
 
+        # Only complete if we've asked enough questions OR exhausted all required skills
         if session.questions_asked >= session.max_questions or _completed_skill_count(session) >= len(session.required_skills):
             session.phase = AgentPhase.complete
         return
@@ -504,18 +505,20 @@ def build_learning_plan(session: AssessmentSession) -> dict[str, object]:
     for req in session.required_skills:
         assessed = session.assessments.get(req.name)
         current = assessed.level if assessed else LevelLabel.none
-        target = req.target_level
+        # If user is below expert, always suggest improvement even if they met target
+        target = req.target_level if level_index(req.target_level) > level_index(current) else LevelLabel.expert
+        
         gap = max(0, level_index(target) - level_index(current))
-        if gap == 0:
+        if gap == 0 and current == LevelLabel.expert:
             continue
 
         hours = 10 + gap * 15
         web = search_web(req.name, max_results=4)
         resources = [{"title": r.title, "url": r.url, "kind": "docs"} for r in web]
         milestones = [
-            f"Complete fundamentals of {req.name}",
-            f"Build a small project using {req.name}",
-            f"Practice interview questions for {req.name}",
+            f"Master {req.name} fundamentals and best practices",
+            f"Implement an advanced real-world project feature with {req.name}",
+            f"Achieve {target} proficiency level",
         ]
         items.append(
             {
