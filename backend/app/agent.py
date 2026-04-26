@@ -213,24 +213,24 @@ class NextQuestion:
 
 QUESTION_TEMPLATES: dict[int, list[str]] = {
     0: [
-        "In one or two sentences, what is {skill} and when would you use it?",
-        "What problems does {skill} solve? Give a simple example.",
+        "Describe a practical, real-world scenario where you would choose to use {skill}. Why is it the right tool for the job?",
+        "Imagine you are explaining {skill} to a new team member. What is a common use case for it?",
     ],
     1: [
-        "Walk me through a small project where you used {skill}. What were the key steps?",
-        "What are common pitfalls in {skill} that beginners hit, and how do you avoid them?",
+        "Walk me through a recent task or project where you applied {skill}. What was your specific role and outcome?",
+        "What are some common real-world challenges when working with {skill}, and how do you handle them?",
     ],
     2: [
-        "Explain a real-world scenario where {skill} improved performance or reliability. What tradeoffs did you make?",
-        "How do you debug an issue in {skill}? Describe your approach and tools.",
+        "Explain a scenario where using {skill} solved a specific problem for your project. What tradeoffs did you consider?",
+        "Walk me through your typical debugging or troubleshooting process for an application using {skill}.",
     ],
     3: [
-        "Design question: how would you architect a production feature using {skill}? Include failure cases and observability.",
-        "Tell me about a tough bug you solved involving {skill}. What was the root cause and fix?",
+        "If you were tasked with integrating {skill} into an existing production system, what would be your main priorities and concerns?",
+        "Describe a challenging bug or roadblock you encountered with {skill}. What steps did you take to identify the root cause?",
     ],
     4: [
-        "Advanced: explain an internal mechanism or deeper concept in {skill} that many people misunderstand, with an example.",
-        "If you had to mentor someone on {skill}, what would your 3-step progression plan look like and why?",
+        "What are the best practices you follow to ensure your {skill} implementations are robust and maintainable?",
+        "If you were reviewing a colleague's code involving {skill}, what critical issues, security flaws, or anti-patterns would you look out for?",
     ],
 }
 
@@ -320,19 +320,19 @@ async def next_question_async(session: AssessmentSession) -> NextQuestion:
         assessments = [a.model_dump() for a in session.assessments.values()]
 
         prompt = (
-            "You are a technical interviewer agent.\n"
-            "Goal: assess proficiency per required skill from the JD, using adaptive follow-ups.\n"
+            "You are a practical technical interviewer agent.\n"
+            "Goal: assess practical, real-world proficiency per required skill from the JD, using adaptive follow-ups.\n"
             "Use the chat history to avoid repetition and to increase/decrease difficulty.\n\n"
             "Return ONLY valid JSON with this shape:\n"
             '{ "current_skill": "string", "question": "string", "done": true|false }\n\n'
             "Rules:\n"
             "- Ask ONE concise question.\n"
             "- Keep it answerable without external tools.\n"
-            "- Prefer practical, job-relevant scenarios.\n"
-            "- Ask about the candidate's SKILL in the selected topic, not about domain facts from the JD.\n"
+            "- Focus on practical, applied scenarios (e.g. debugging, tradeoffs, best practices, integration).\n"
+            "- Do NOT ask for basic textbook definitions (e.g. 'what is X').\n"
+            "- Do NOT ask for obscure internal mechanics unless the candidate has proven expert, and even then prefer real-world relevance.\n"
+            "- Ask about the candidate's applied experience with the SKILL in the selected topic, not about domain facts from the JD.\n"
             "- Do not ask questions that test knowledge of intercepted communications, defense operations, military organizations, or business fronts unless the selected skill itself is about analyzing those data types.\n"
-            "- For example, if the skill is entity resolution, ask about matching aliases, transliterations, ambiguity, false merges, confidence, and evaluation strategy.\n"
-            "- If the skill is multilingual extraction, ask about mixed-language parsing, OCR noise, schema design, and hallucination controls.\n"
             "- If enough evidence exists for all skills, set done=true.\n\n"
             f"Job Description:\n{session.job_description}\n\n"
             f"Resume (text):\n{session.resume_text}\n\n"
